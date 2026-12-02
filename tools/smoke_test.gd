@@ -26,16 +26,40 @@ func _run_tests() -> void:
 	assert(logic.can_move() == true, "Board should still have moves")
 	print("[PASS] BoardLogic merge & slide mechanics")
 
-	# 2. Test FeverSystem rapid-merge escalation to LV 5
+	# 2. Test FeverSystem max-tile cap boundaries (<8->1, <32->2, <128->3, <512->4, <2048->5, >=2048->6 MAX)
+	assert(FeverSystem.get_cap_for_tile(2) == 1, "Expected cap 1 for tile 2")
+	assert(FeverSystem.get_cap_for_tile(4) == 1, "Expected cap 1 for tile 4 (<8)")
+	assert(FeverSystem.get_cap_for_tile(8) == 2, "Expected cap 2 for tile 8")
+	assert(FeverSystem.get_cap_for_tile(16) == 2, "Expected cap 2 for tile 16 (<32)")
+	assert(FeverSystem.get_cap_for_tile(32) == 3, "Expected cap 3 for tile 32")
+	assert(FeverSystem.get_cap_for_tile(64) == 3, "Expected cap 3 for tile 64 (<128)")
+	assert(FeverSystem.get_cap_for_tile(128) == 4, "Expected cap 4 for tile 128")
+	assert(FeverSystem.get_cap_for_tile(256) == 4, "Expected cap 4 for tile 256 (<512)")
+	assert(FeverSystem.get_cap_for_tile(512) == 5, "Expected cap 5 for tile 512")
+	assert(FeverSystem.get_cap_for_tile(1024) == 5, "Expected cap 5 for tile 1024 (<2048)")
+	assert(FeverSystem.get_cap_for_tile(2048) == FeverSystem.MAX_LEVEL, "Expected cap MAX (6) for tile 2048")
+
 	var fever := FeverSystem.new()
-	for i in range(25):
-		fever.register_merge(1, 16)
-	assert(fever.level == FeverSystem.MAX_LEVEL, "Expected FeverSystem to reach MAX_LEVEL (5)")
-	assert(fever.get_multiplier() == 5.0, "Expected 5.0x multiplier at MAX_LEVEL")
-	assert(fever.get_pitch_scale() > 1.3, "Expected accelerated BGM pitch scale at MAX_LEVEL")
+	fever.reset(4)
+	# Even after 20 rapid merges with max_tile=4 (<8), level MUST stay capped at 1!
+	for i in range(20):
+		fever.register_merge(1, 4, 4)
+	assert(fever.level == 1, "Expected level capped at 1 while max_tile < 8")
+
+	# Unlocking 2048 tile alone MUST NOT auto-jump level!
+	fever.set_max_tile(2048)
+	assert(fever.level_cap == FeverSystem.MAX_LEVEL, "Expected cap unlocked to MAX at 2048")
+	assert(fever.level == 1, "Unlocking cap must NOT automatically raise fever level!")
+
+	# Merging rapidly after 2048 unlock reaches LV.MAX (6)
+	for i in range(30):
+		fever.register_merge(1, 64, 2048)
+	assert(fever.level == FeverSystem.MAX_LEVEL, "Expected FeverSystem to reach MAX_LEVEL (6) after 2048 + rapid merges")
+	assert(fever.get_multiplier() == 8.0, "Expected 8.0x multiplier at MAX_LEVEL")
+	assert(fever.get_pitch_scale() > 1.38, "Expected accelerated BGM pitch scale at MAX_LEVEL")
 	assert(fever.get_level_progress_ratio() >= 0.0, "Expected valid progress ratio")
 	fever.free()
-	print("[PASS] FeverSystem rapid-merge escalation (LV 0 -> LV 5)")
+	print("[PASS] FeverSystem max-tile caps & rapid-merge escalation (LV 0 -> LV MAX)")
 
 	# 3. Verify Main.tscn loads, script parses, _ready() executes, and gameplay moves run cleanly!
 	var main_scene: PackedScene = load("res://scenes/Main.tscn")

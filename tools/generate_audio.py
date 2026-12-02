@@ -274,6 +274,30 @@ def generate_bgm_stems() -> None:
     apply_simple_delay(s5, 0.5, 0.45, 0.28)
     save_wav(os.path.join(OUT_DIR, "bgm_5.wav"), s5, gain=0.76)
 
+    # --- STEM 6 (LV 6 MAX OVERDRIVE / 2048+): God-Mode Euphoric Super-Choir + Rave Acid Sparkle ---
+    s6 = [0.0] * TOTAL_SAMPLES
+    # Triumphant soaring high synth chords + shimmering octave pedal
+    for bar in range(BARS):
+        ch = chords[bar]
+        for note in ch:
+            add_note(s6, bar * 4.0, 3.85, note + 24, 0.08,
+                     lambda p: 0.5 * osc_sine(p) + 0.3 * osc_tri(p) + 0.2 * osc_saw(p),
+                     attack=0.06, release=0.20)
+        # Rapid 16th-note high euphoric sparkle counter-arp
+        spark_notes = [ch[3] + 24, ch[2] + 24, ch[0] + 36, ch[1] + 24]
+        for step in range(16):
+            if step % 2 == 0:
+                n_m = spark_notes[(step // 2) % len(spark_notes)]
+                add_note(s6, bar * 4.0 + step * 0.25, 0.18, n_m, 0.14,
+                         lambda p: 0.7 * osc_sine(p) + 0.3 * osc_pulse(p, 0.2),
+                         attack=0.002, release=0.04)
+    # Energetic offbeat rave stab hits
+    for b in range(BEATS):
+        add_note(s6, float(b) + 0.5, 0.22, 84 + (b % 4) * 2, 0.12,
+                 lambda p: osc_pulse(p, 0.25), attack=0.003, release=0.04)
+    apply_simple_delay(s6, 0.375, 0.5, 0.30)
+    save_wav(os.path.join(OUT_DIR, "bgm_6.wav"), s6, gain=0.75)
+
 
 def generate_sfx() -> None:
     rng = random.Random(999)
