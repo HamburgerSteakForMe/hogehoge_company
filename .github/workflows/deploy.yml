@@ -49,7 +49,16 @@ jobs:
 
       - name: Run headless GDScript smoke tests
         run: |
-          godot --headless --script res://tools/smoke_test.gd
+          godot --headless --script res://tools/smoke_test.gd > /tmp/smoke.log 2>&1 || {
+            echo "::error::$(tail -n 40 /tmp/smoke.log | tr '\n' ' ')"
+            cat /tmp/smoke.log
+            exit 1
+          }
+          cat /tmp/smoke.log
+          if grep -Eq "SCRIPT ERROR|Parse Error|Failed to load script" /tmp/smoke.log; then
+            echo "::error::$(grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/smoke.log | head -n 10 | tr '\n' ' ')"
+            exit 1
+          fi
 
       - name: Export Godot Web (single-threaded for GitHub Pages)
         run: |

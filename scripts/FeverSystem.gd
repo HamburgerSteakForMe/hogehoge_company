@@ -155,8 +155,8 @@ func get_gauge_ratio() -> float:
 
 func get_level_progress_ratio() -> float:
 	if level >= MAX_LEVEL:
-		var span := MAX_GAUGE - LEVEL_THRESHOLDS[MAX_LEVEL]
-		return clampf((gauge - LEVEL_THRESHOLDS[MAX_LEVEL]) / span, 0.0, 1.0)
-	var lo: float = LEVEL_THRESHOLDS[level]
-	var hi: float = LEVEL_THRESHOLDS[level + 1]
+		var span: float = MAX_GAUGE - float(LEVEL_THRESHOLDS[MAX_LEVEL])
+		return clampf((gauge - float(LEVEL_THRESHOLDS[MAX_LEVEL])) / span, 0.0, 1.0)
+	var lo: float = float(LEVEL_THRESHOLDS[level])
+	var hi: float = float(LEVEL_THRESHOLDS[level + 1])
 	return clampf((gauge - lo) / maxf(1.0, hi - lo), 0.0, 1.0)
