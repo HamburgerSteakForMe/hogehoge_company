@@ -1,0 +1,85 @@
+name: Build and Deploy Godot Web to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.4.1-stable"
+  GODOT_TEMPLATE_DIR: "4.4.1.stable"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} and Web Export Templates
+        run: |
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}" /tmp/godot_dl
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o /tmp/godot_dl/godot.zip
+          unzip -q /tmp/godot_dl/godot.zip -d /tmp/godot_dl
+          mv "/tmp/godot_dl/Godot_v${GODOT_VERSION}_linux.x86_64" "$HOME/.local/bin/godot"
+          chmod +x "$HOME/.local/bin/godot"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o /tmp/godot_dl/templates.tpz
+          unzip -q -j /tmp/godot_dl/templates.tpz 'templates/web_*' 'templates/version.txt' -d "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          rm -rf /tmp/godot_dl
+
+          "$HOME/.local/bin/godot" --version
+          ls -la "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+
+      - name: Import Godot project resources
+        run: |
+          godot --headless --import --quit
+
+      - name: Run headless GDScript smoke tests
+        run: |
+          godot --headless --script res://tools/smoke_test.gd
+
+      - name: Export Godot Web (single-threaded for GitHub Pages)
+        run: |
+          mkdir -p build/web
+          if ! godot --headless --verbose --export-release "Web" "$PWD/build/web/index.html" > /tmp/export.log 2>&1; then
+            echo "::error::$(tail -n 40 /tmp/export.log | tr '\n' ' ')"
+            cat /tmp/export.log
+            exit 1
+          fi
+          touch build/web/.nojekyll
+          ls -lh build/web
+
+      - name: Setup Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "build/web"
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

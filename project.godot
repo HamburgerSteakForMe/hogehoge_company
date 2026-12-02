@@ -1,0 +1,32 @@
+; Engine configuration file.
+; Best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="HYPER 2048 // DOPAMINE FEVER"
+config/description="Over-the-top dopamine-charged 2048 browser game with reactive multi-layer BGM and Fever Overdrive."
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=720
+window/size/viewport_height=960
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_s3tc_bptc=true
+environment/defaults/default_clear_color=Color(0.0352941, 0.0235294, 0.0823529, 1)
