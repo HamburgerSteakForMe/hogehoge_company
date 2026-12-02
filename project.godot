@@ -28,4 +28,5 @@ window/stretch/aspect="keep"
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_s3tc_bptc=true
 environment/defaults/default_clear_color=Color(0.0352941, 0.0235294, 0.0823529, 1)
