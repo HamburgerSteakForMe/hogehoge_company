@@ -375,7 +375,7 @@ func _draw_fever_hud() -> void:
 
 	# Level threshold notch ticks
 	for lv in range(1, FeverSystem.MAX_LEVEL + 1):
-		var nx := bar_rect.position.x + (FeverSystem.LEVEL_THRESHOLDS[lv] / FeverSystem.MAX_GAUGE) * bar_rect.size.x
+		var nx: float = bar_rect.position.x + (float(FeverSystem.LEVEL_THRESHOLDS[lv]) / FeverSystem.MAX_GAUGE) * bar_rect.size.x
 		fever_bar_draw.draw_line(Vector2(nx, bar_rect.position.y), Vector2(nx, bar_rect.end.y), Color(1, 1, 1, 0.55), 2.0)
 
 	# Border pulses on beat
@@ -395,7 +395,7 @@ func _draw_fever_hud() -> void:
 		var max_h := 24.0
 		var level_v: float = audio.stem_levels[i] if audio.bgm_started else 0.0
 		var pulse_h := max_h * (0.25 + 0.75 * level_v * (0.55 + 0.45 * audio.beat_pulse)) if active else 5.0
-		var col := FeverSystem.LEVEL_COLORS[i] if active else Color(0.25, 0.24, 0.36, 0.6)
+		var col: Color = (FeverSystem.LEVEL_COLORS[i] as Color) if active else Color(0.25, 0.24, 0.36, 0.6)
 		fever_bar_draw.draw_rect(Rect2(bx, 118.0 - pulse_h, 34.0, pulse_h), col, true)
 		fever_bar_draw.draw_rect(Rect2(bx, 94.0, 34.0, 24.0), Color(1, 1, 1, 0.18), false, 1.0)
 
