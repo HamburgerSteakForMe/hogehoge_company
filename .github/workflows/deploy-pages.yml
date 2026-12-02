@@ -2,7 +2,7 @@ name: Build & Deploy Godot Web Game
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "feat/stella-frontline-godot"]
   workflow_dispatch:
 
 permissions:
