@@ -120,7 +120,8 @@ func spawn_fever_celebration(new_level: int, level_name: String, color: Color, m
 		})
 
 	trigger_flash(color, 0.16 * fx_mult)
-	show_banner("★ FEVER LV.%d : %s ★" % [new_level, level_name], "SCORE x%.1f  |  BGM SPEED UP!!" % mult, color, 1.65)
+	var lv_tag := "LV.MAX" if new_level >= FeverSystem.MAX_LEVEL else ("LV.%d" % new_level)
+	show_banner("★ FEVER %s : %s ★" % [lv_tag, level_name], "SCORE x%.1f  |  BGM SPEED UP!!" % mult, color, 1.65)
 
 
 func show_banner(title: String, sub: String, color: Color, duration: float = 1.5) -> void:

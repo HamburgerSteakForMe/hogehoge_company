@@ -1,18 +1,18 @@
 class_name AudioManager
 extends Node
 
-const NUM_STEMS := 6
+const NUM_STEMS := 7
 const BASE_BPM := 125.0
 const BEAT_SEC := 60.0 / BASE_BPM
 const LOOP_SAMPLES := 169344
 const SFX_POOL_SIZE := 10
 
-# Balanced target volumes (dB) so all 6 layers stacked stay punchy & never clip
-const STEM_ACTIVE_DB := [-2.5, -4.5, -5.0, -4.0, -6.5, -6.5]
+# Balanced target volumes (dB) so all 7 layers stacked stay punchy & never clip
+const STEM_ACTIVE_DB: Array[float] = [-2.5, -4.5, -5.0, -4.0, -6.5, -6.5, -6.5]
 const STEM_SILENT_DB := -60.0
 
 # Pentatonic / Major ascending semitone offsets for combo merge dopamine
-const COMBO_SEMITONES := [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
+const COMBO_SEMITONES: Array[int] = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
 
 var bgm_players: Array[AudioStreamPlayer] = []
 var sfx_pool: Array[AudioStreamPlayer] = []
@@ -22,12 +22,12 @@ var _sfx_idx: int = 0
 var bgm_started: bool = false
 var muted: bool = false
 var target_fever_level: int = 0
-var target_pitch_scale: float = 1.0
-var current_pitch_scale: float = 1.0
+var target_pitch_scale: float = 0.98
+var current_pitch_scale: float = 0.98
 
 var beat_phase: float = 0.0
 var beat_pulse: float = 0.0
-var stem_levels: Array[float] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var stem_levels: Array[float] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 var _resync_timer: float = 0.0
 
@@ -151,10 +151,10 @@ func play_merge(combo: int, max_val: int, fever_level: int) -> void:
 
 
 func play_fever_up(new_level: int) -> void:
-	if new_level >= 5:
+	if new_level >= FeverSystem.MAX_LEVEL:
 		_play_sfx("fever_max", 1.0, 0.5)
 	else:
-		_play_sfx("fever_up", 0.95 + float(new_level) * 0.06, -0.5)
+		_play_sfx("fever_up", 0.94 + float(new_level) * 0.055, -0.5)
 
 
 func play_fever_down() -> void:

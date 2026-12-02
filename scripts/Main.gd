@@ -77,6 +77,7 @@ func _ready() -> void:
 	add_child(fever)
 	fever.fever_level_changed.connect(_on_fever_level_changed)
 	fever.combo_updated.connect(_on_combo_updated)
+	fever.cap_unlocked.connect(_on_fever_cap_unlocked)
 
 	audio = AudioManager.new()
 	audio.name = "AudioManager"
@@ -155,12 +156,12 @@ func _build_hud() -> void:
 	fever_bar_draw.draw.connect(_draw_fever_hud)
 	stage.add_child(fever_bar_draw)
 
-	# Fever Level Text
+	# Fever Level Text (includes Cap / Next Unlock hint)
 	fever_lv_label = Label.new()
-	fever_lv_label.text = "LV.0  WARMUP"
-	fever_lv_label.position = Vector2(44, 130)
-	fever_lv_label.size = Vector2(360, 26)
-	fever_lv_label.add_theme_font_size_override("font_size", 19)
+	fever_lv_label.text = "LV.0  WARMUP  [CAP: LV.1 / NEXT: 8]"
+	fever_lv_label.position = Vector2(40, 130)
+	fever_lv_label.size = Vector2(495, 26)
+	fever_lv_label.add_theme_font_size_override("font_size", 17)
 	fever_lv_label.add_theme_color_override("font_color", Color(0.32, 0.88, 1.0))
 	fever_lv_label.add_theme_color_override("font_outline_color", Color(0.03, 0.01, 0.08))
 	fever_lv_label.add_theme_constant_override("outline_size", 4)
@@ -361,9 +362,24 @@ func _draw_fever_hud() -> void:
 	var bar_rect := Rect2(40.0, 158.0, 640.0, 24.0)
 	fever_bar_draw.draw_rect(bar_rect, Color(0.08, 0.05, 0.18, 0.9), true)
 
+	# Shade locked region beyond current max-tile cap so player clearly sees the cap wall
+	var cap_ratio := fever.get_capped_gauge_ratio()
+	if fever.level_cap < FeverSystem.MAX_LEVEL:
+		var lock_x := bar_rect.position.x + bar_rect.size.x * cap_ratio
+		var lock_w := bar_rect.end.x - lock_x
+		if lock_w > 1.0:
+			fever_bar_draw.draw_rect(Rect2(lock_x, bar_rect.position.y, lock_w, bar_rect.size.y), Color(0.02, 0.01, 0.06, 0.82), true)
+			# Subtle diagonal lock hatch lines
+			var hx := lock_x + 8.0
+			while hx < bar_rect.end.x:
+				var top_pt := Vector2(hx, bar_rect.position.y + 2.0)
+				var bot_pt := Vector2(maxf(lock_x, hx - 12.0), bar_rect.end.y - 2.0)
+				fever_bar_draw.draw_line(top_pt, bot_pt, Color(0.55, 0.25, 0.45, 0.35), 2.0)
+				hx += 14.0
+
 	var ratio := fever.get_gauge_ratio()
 	var lv_col := fever.get_level_color()
-	if fever.level >= 5:
+	if fever.level >= FeverSystem.MAX_LEVEL:
 		lv_col = Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0005, 1.0), 0.85, 1.0)
 
 	if ratio > 0.002:
@@ -375,29 +391,37 @@ func _draw_fever_hud() -> void:
 
 	# Level threshold notch ticks
 	for lv in range(1, FeverSystem.MAX_LEVEL + 1):
-		var nx: float = bar_rect.position.x + (float(FeverSystem.LEVEL_THRESHOLDS[lv]) / FeverSystem.MAX_GAUGE) * bar_rect.size.x
-		fever_bar_draw.draw_line(Vector2(nx, bar_rect.position.y), Vector2(nx, bar_rect.end.y), Color(1, 1, 1, 0.55), 2.0)
+		var nx: float = bar_rect.position.x + (FeverSystem.LEVEL_THRESHOLDS[lv] / FeverSystem.MAX_GAUGE) * bar_rect.size.x
+		var tick_col := Color(1, 1, 1, 0.65) if lv <= fever.level_cap else Color(0.65, 0.35, 0.48, 0.45)
+		fever_bar_draw.draw_line(Vector2(nx, bar_rect.position.y), Vector2(nx, bar_rect.end.y), tick_col, 2.0)
+
+	# Highlight cap wall line when locked
+	if fever.level_cap < FeverSystem.MAX_LEVEL:
+		var wall_x := bar_rect.position.x + bar_rect.size.x * cap_ratio
+		fever_bar_draw.draw_line(Vector2(wall_x, bar_rect.position.y - 2.0), Vector2(wall_x, bar_rect.end.y + 2.0), Color(1.0, 0.38, 0.55, 0.95), 3.0)
 
 	# Border pulses on beat
 	var b_alpha := 0.75 + audio.beat_pulse * 0.25
 	fever_bar_draw.draw_rect(bar_rect, Color(lv_col.r, lv_col.g, lv_col.b, b_alpha), false, 2.5)
 
-	# 2. Combo Timer Thin Bar (x: 40..390, y: 218..224)
+	# 2. Combo Timer Thin Bar (x: 40..380, y: 218..224)
 	if fever.combo > 0:
 		var c_ratio := clampf(fever.combo_timer / FeverSystem.COMBO_WINDOW, 0.0, 1.0)
 		fever_bar_draw.draw_rect(Rect2(40.0, 219.0, 340.0, 6.0), Color(0.15, 0.10, 0.28, 0.8), true)
 		fever_bar_draw.draw_rect(Rect2(40.0, 219.0, 340.0 * c_ratio, 6.0), lv_col.lightened(0.25), true)
 
-	# 3. 6-Bar Audio Stem Equalizer (x: 40..330, y: 92..120)
+	# 3. 7-Bar Audio Stem Equalizer (x: 40..336, y: 92..120)
 	for i in range(AudioManager.NUM_STEMS):
 		var active := (i <= fever.level) and audio.bgm_started
-		var bx := 40.0 + float(i) * 44.0
+		var unlocked := (i <= fever.level_cap)
+		var bx := 40.0 + float(i) * 42.0
 		var max_h := 24.0
 		var level_v: float = audio.stem_levels[i] if audio.bgm_started else 0.0
 		var pulse_h := max_h * (0.25 + 0.75 * level_v * (0.55 + 0.45 * audio.beat_pulse)) if active else 5.0
-		var col: Color = (FeverSystem.LEVEL_COLORS[i] as Color) if active else Color(0.25, 0.24, 0.36, 0.6)
+		var col: Color = FeverSystem.LEVEL_COLORS[i] if active else (Color(0.28, 0.27, 0.42, 0.65) if unlocked else Color(0.14, 0.10, 0.20, 0.55))
 		fever_bar_draw.draw_rect(Rect2(bx, 118.0 - pulse_h, 34.0, pulse_h), col, true)
-		fever_bar_draw.draw_rect(Rect2(bx, 94.0, 34.0, 24.0), Color(1, 1, 1, 0.18), false, 1.0)
+		var border_col := Color(1, 1, 1, 0.22) if unlocked else Color(0.65, 0.25, 0.40, 0.25)
+		fever_bar_draw.draw_rect(Rect2(bx, 94.0, 34.0, 24.0), border_col, false, 1.0)
 
 
 func _cell_local_pos(grid_pos: Vector2i) -> Vector2:
@@ -422,13 +446,13 @@ func _start_new_game() -> void:
 	game_over = false
 	achieved_milestones.clear()
 	score_val_label.text = "0"
-	audio.set_fever_state(0, fever.get_pitch_scale())
-
 	for _i in range(2):
 		var sp := board_logic.spawn_random()
 		if not sp.is_empty():
 			_create_tile_view(sp["id"], sp["value"], sp["pos"], true)
 
+	fever.reset(board_logic.get_max_tile())
+	audio.set_fever_state(0, fever.get_pitch_scale())
 	_update_hud_labels()
 
 
@@ -565,7 +589,8 @@ func _try_move(dir: Vector2i) -> void:
 
 	# Process merges + Fever + Dopamine FX!
 	if not merges.is_empty():
-		var f_res := fever.register_merge(merges.size(), res["max_merged_value"])
+		var board_max := board_logic.get_max_tile()
+		var f_res := fever.register_merge(merges.size(), res["max_merged_value"], board_max)
 		var mult: float = f_res["multiplier"]
 		var gained_score := int(round(float(res["base_points"]) * mult))
 		score += gained_score
@@ -600,9 +625,9 @@ func _try_move(dir: Vector2i) -> void:
 		if not mild_fx and res["max_merged_value"] >= 256:
 			hitstop_timer = 0.032
 
-		# Milestone banners (128, 256, 512, 1024)
+		# Milestone banners (256, 1024 — others already trigger Cap Unlock banners!)
 		var max_m: int = res["max_merged_value"]
-		if max_m in [128, 256, 512, 1024] and not achieved_milestones.has(max_m):
+		if max_m in [256, 1024] and not achieved_milestones.has(max_m):
 			achieved_milestones[max_m] = true
 			juice_fx.show_banner("★ %d TILE UNLOCKED!! ★" % max_m, "KEEP CHAINING!!", TileView.get_accent_color(max_m), 1.4)
 	else:
@@ -617,10 +642,10 @@ func _try_move(dir: Vector2i) -> void:
 	if not won_2048 and not endless_mode and board_logic.get_max_tile() >= 2048:
 		won_2048 = true
 		audio.play_win()
-		juice_fx.spawn_fever_celebration(5, "2048 ACHIEVED!!", Color(1.0, 0.92, 0.25), fever.get_multiplier())
+		juice_fx.spawn_fever_celebration(FeverSystem.MAX_LEVEL, "2048 ACHIEVED!!", Color(1.0, 0.92, 0.25), fever.get_multiplier())
 		_show_modal(
 			"★ 2048 ACHIEVED!! ★",
-			"SCORE: %d  |  BEST: %d\nMAX COMBO: x%d  |  MAX FEVER: LV.%d\n\nKeep going in ENDLESS OVERDRIVE?" % [score, best_score, fever.max_combo, fever.max_level_reached],
+			"SCORE: %d  |  BEST: %d\nMAX COMBO: x%d  |  MAX FEVER: %s\nFEVER LV.MAX CAP UNLOCKED!!\nKeep going in ENDLESS OVERDRIVE?" % [score, best_score, fever.max_combo, fever.get_level_tag(fever.max_level_reached)],
 			true
 		)
 		return
@@ -632,7 +657,7 @@ func _try_move(dir: Vector2i) -> void:
 		audio.play_gameover()
 		_show_modal(
 			"GAME OVER",
-			"FINAL SCORE: %d  |  BEST: %d\nMAX TILE: %d\nMAX COMBO: x%d  |  MAX FEVER: LV.%d" % [score, best_score, board_logic.get_max_tile(), fever.max_combo, fever.max_level_reached],
+			"FINAL SCORE: %d  |  BEST: %d\nMAX TILE: %d\nMAX COMBO: x%d  |  MAX FEVER: %s" % [score, best_score, board_logic.get_max_tile(), fever.max_combo, fever.get_level_tag(fever.max_level_reached)],
 			false
 		)
 
@@ -684,6 +709,18 @@ func _on_fever_level_changed(new_level: int, old_level: int) -> void:
 	_update_hud_labels()
 
 
+func _on_fever_cap_unlocked(new_cap: int, unlocked_by_tile: int) -> void:
+	var cap_tag := fever.get_level_tag(new_cap)
+	var col := FeverSystem.LEVEL_COLORS[new_cap]
+	juice_fx.show_banner(
+		"★ %d REACHED! CAP -> %s ★" % [unlocked_by_tile, cap_tag],
+		"KEEP MERGING FAST TO CLIMB HIGHER!!",
+		col,
+		1.55
+	)
+	_update_hud_labels()
+
+
 func _on_combo_updated(combo_val: int, _time_ratio: float) -> void:
 	if combo_val > 0:
 		combo_label.text = "COMBO x%d!!" % combo_val
@@ -696,7 +733,10 @@ func _on_combo_updated(combo_val: int, _time_ratio: float) -> void:
 func _update_hud_labels() -> void:
 	var lv := fever.level
 	var col := fever.get_level_color()
-	fever_lv_label.text = "LV.%d  %s" % [lv, fever.get_level_name()]
+	var cap_tag := fever.get_level_tag(fever.level_cap)
+	var next_tile := fever.get_next_unlock_tile()
+	var cap_info := "[CAP: MAX]" if next_tile == 0 else ("[CAP: %s / NEXT: %d]" % [cap_tag, next_tile])
+	fever_lv_label.text = "%s  %s  %s" % [fever.get_level_tag(lv), fever.get_level_name(), cap_info]
 	fever_lv_label.add_theme_color_override("font_color", col)
 	fever_mult_label.text = "SCORE x%.1f" % fever.get_multiplier()
 	fever_mult_label.add_theme_color_override("font_color", col.lightened(0.2))
@@ -705,12 +745,14 @@ func _update_hud_labels() -> void:
 		footer_label.text = "ARROW KEYS / WASD / SWIPE TO START BGM & PLAY!"
 	elif lv == 0:
 		footer_label.text = "CHAIN MERGES QUICKLY TO ACCELERATE BGM & UNLOCK FEVER!"
-	elif lv < 3:
+	elif lv >= fever.level_cap and next_tile > 0:
+		footer_label.text = "CAP REACHED (%s)! MAKE [%d] TO UNLOCK NEXT FEVER LEVEL!!" % [cap_tag, next_tile]
+	elif lv < 4:
 		footer_label.text = "NICE RHYTHM!! KEEP MERGING TO STACK MORE BGM LAYERS!!"
-	elif lv < 5:
-		footer_label.text = "FEVER RISING!! DON'T STOP — PUSH FOR MAX OVERDRIVE!!"
+	elif lv < FeverSystem.MAX_LEVEL:
+		footer_label.text = "OVERDRIVE!! DON'T STOP — PUSH FOR 2048 & LV.MAX!!"
 	else:
-		footer_label.text = "★★★ MAX OVERDRIVE!! 5.0x SCORE & FULL RAVE BGM!! ★★★"
+		footer_label.text = "★★★ LV.MAX OVERDRIVE!! 8.0x SCORE & 7/7 FULL RAVE BGM!! ★★★"
 
 
 func _process(delta: float) -> void:
@@ -725,11 +767,11 @@ func _process(delta: float) -> void:
 
 	# Live BPM & Layer readout
 	var bpm := int(round(audio.get_current_bpm()))
-	bpm_label.text = "%d BPM  |  LAYERS %d/6" % [bpm, fever.level + 1]
+	bpm_label.text = "%d BPM  |  LAYERS %d/%d" % [bpm, fever.level + 1, AudioManager.NUM_STEMS]
 
 	# Beat-reactive board border glow
 	var lv_col := fever.get_level_color()
-	if fever.level >= 5:
+	if fever.level >= FeverSystem.MAX_LEVEL:
 		lv_col = Color.from_hsv(fmod(Time.get_ticks_msec() * 0.0005, 1.0), 0.85, 1.0)
 	var pulse_boost := audio.beat_pulse * (0.15 if mild_fx else 0.40)
 	board_style.border_color = lv_col.lerp(Color(1, 1, 1), pulse_boost)

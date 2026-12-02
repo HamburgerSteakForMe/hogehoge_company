@@ -118,9 +118,11 @@ func _draw() -> void:
 			var pts := PackedVector2Array([origin, target + perp, target - perp])
 			draw_colored_polygon(pts, bcol)
 
-	# 7. LV 5 MAX OVERDRIVE: Prismatic orbital energy rings around the board!
+	# 7. LV 5+: Prismatic orbital energy rings around the board! (LV 6 MAX adds outer radiant halo)
 	if fever_level >= 5:
-		for r_idx in range(3):
-			var radius := 325.0 + float(r_idx) * 34.0 + beat_pulse * 16.0 * fx_scale
-			var r_col := Color.from_hsv(fmod(_time * 0.25 + float(r_idx) * 0.28, 1.0), 0.85, 1.0, (0.28 + beat_pulse * 0.16) * fx_scale)
-			draw_arc(CENTER, radius, _time * (1.2 if r_idx % 2 == 0 else -1.5), _time * (1.2 if r_idx % 2 == 0 else -1.5) + PI * 1.45, 48, r_col, 4.0)
+		var ring_total := 3 if fever_level == 5 else 5
+		for r_idx in range(ring_total):
+			var radius := 320.0 + float(r_idx) * 28.0 + beat_pulse * 16.0 * fx_scale
+			var r_col := Color.from_hsv(fmod(_time * (0.25 if fever_level == 5 else 0.42) + float(r_idx) * 0.22, 1.0), 0.85, 1.0, (0.26 + beat_pulse * 0.16) * fx_scale)
+			var spin := _time * (1.3 if r_idx % 2 == 0 else -1.6)
+			draw_arc(CENTER, radius, spin, spin + PI * (1.35 if fever_level == 5 else 1.65), 48, r_col, 4.0 if fever_level == 5 else 4.8)
