@@ -13,6 +13,7 @@ var _time: float = 0.0
 var _grid_scroll: float = 0.0
 var _stars: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
+var _beam_pts := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 
 
 func _ready() -> void:
@@ -57,13 +58,11 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), bg_top, true)
 	draw_rect(Rect2(0, VIEW_H * 0.52, VIEW_W, VIEW_H * 0.48), bg_bot, true)
 
-	# 2. Pulsing radial neon aura behind the 2048 board (smooth, never harsh)
+	# 2. Pulsing radial neon aura behind the 2048 board (2 smooth rings to minimize HiDPI overdraw)
 	var aura_col := Color.from_hsv(fmod(base_hue + 0.18, 1.0), 0.85, 1.0, 1.0)
-	var aura_alpha := (0.045 + float(fever_level) * 0.022 + beat_pulse * 0.045) * fx_scale
-	for ring_i in range(4):
-		var r := 220.0 + float(ring_i) * 85.0 + beat_pulse * 22.0 * fx_scale
-		var a := aura_alpha * (1.0 - float(ring_i) * 0.22)
-		draw_circle(CENTER, r, Color(aura_col.r, aura_col.g, aura_col.b, a))
+	var aura_alpha := (0.06 + float(fever_level) * 0.025 + beat_pulse * 0.05) * fx_scale
+	draw_circle(CENTER, 390.0 + beat_pulse * 22.0 * fx_scale, Color(aura_col.r, aura_col.g, aura_col.b, aura_alpha * 0.55))
+	draw_circle(CENTER, 240.0 + beat_pulse * 16.0 * fx_scale, Color(aura_col.r, aura_col.g, aura_col.b, aura_alpha))
 
 	# 3. Perspective cyber grid at bottom & subtle top grid
 	var grid_col := Color.from_hsv(fmod(base_hue + 0.35, 1.0), 0.85, 1.0, (0.14 + float(fever_level) * 0.04 + beat_pulse * 0.08) * fx_scale)
@@ -98,12 +97,14 @@ func _draw() -> void:
 			var ang: float = s["angle"]
 			var d: float = s["dist"]
 			var trail := 18.0 + float(fever_level - 2) * 14.0 + beat_pulse * 12.0
-			var p1 := CENTER + Vector2(cos(ang), sin(ang)) * d
-			var p2 := CENTER + Vector2(cos(ang), sin(ang)) * (d + trail)
+			var ca := cos(ang)
+			var sa := sin(ang)
+			var p1 := Vector2(CENTER.x + ca * d, CENTER.y + sa * d)
+			var p2 := Vector2(CENTER.x + ca * (d + trail), CENTER.y + sa * (d + trail))
 			var scol := Color.from_hsv(fmod(float(s["hue"]) + _time * 0.15, 1.0), 0.75, 1.0, 0.35 * fx_scale)
 			draw_line(p1, p2, scol, 2.2)
 
-	# 6. LV 4+: Sweeping concert/rave neon laser beams (soft translucent, non-obscuring)
+	# 6. LV 4+: Sweeping concert/rave neon laser beams (reused polygon buffer)
 	if fever_level >= 4:
 		var beam_count := 4 if fever_level == 4 else 6
 		var beam_alpha := (0.08 + beat_pulse * 0.07) * fx_scale
@@ -112,11 +113,16 @@ func _draw() -> void:
 			var sweep := sin(_time * (1.4 + float(b) * 0.35) + float(b) * 1.7) * 0.65
 			var base_ang := 0.35 if (b % 2 == 0) else (PI - 0.35)
 			var ang := base_ang + sweep
-			var target := origin + Vector2(cos(ang), sin(ang)) * 980.0
-			var perp := Vector2(-sin(ang), cos(ang)) * (26.0 + beat_pulse * 14.0)
+			var ca := cos(ang)
+			var sa := sin(ang)
+			var target := Vector2(origin.x + ca * 980.0, origin.y + sa * 980.0)
+			var pw := 26.0 + beat_pulse * 14.0
+			var perp := Vector2(-sa * pw, ca * pw)
 			var bcol := Color.from_hsv(fmod(base_hue + float(b) * 0.17 + _time * 0.1, 1.0), 0.9, 1.0, beam_alpha)
-			var pts := PackedVector2Array([origin, target + perp, target - perp])
-			draw_colored_polygon(pts, bcol)
+			_beam_pts[0] = origin
+			_beam_pts[1] = target + perp
+			_beam_pts[2] = target - perp
+			draw_colored_polygon(_beam_pts, bcol)
 
 	# 7. LV 5+: Prismatic orbital energy rings around the board! (LV 6 MAX adds outer radiant halo)
 	if fever_level >= 5:
@@ -125,4 +131,4 @@ func _draw() -> void:
 			var radius := 320.0 + float(r_idx) * 28.0 + beat_pulse * 16.0 * fx_scale
 			var r_col := Color.from_hsv(fmod(_time * (0.25 if fever_level == 5 else 0.42) + float(r_idx) * 0.22, 1.0), 0.85, 1.0, (0.26 + beat_pulse * 0.16) * fx_scale)
 			var spin := _time * (1.3 if r_idx % 2 == 0 else -1.6)
-			draw_arc(CENTER, radius, spin, spin + PI * (1.35 if fever_level == 5 else 1.65), 48, r_col, 4.0 if fever_level == 5 else 4.8)
+			draw_arc(CENTER, radius, spin, spin + PI * (1.35 if fever_level == 5 else 1.65), 32, r_col, 4.0 if fever_level == 5 else 4.8)

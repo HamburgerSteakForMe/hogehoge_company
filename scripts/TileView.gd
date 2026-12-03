@@ -6,10 +6,16 @@ var value: int = 2
 var fever_level: int = 0
 var _flash: float = 0.0
 var _shimmer_time: float = 0.0
+var _shimmer_accum: float = 0.0
 var _font: Font
 var _glow_sb := StyleBoxFlat.new()
 var _card_sb := StyleBoxFlat.new()
 var _gloss_sb := StyleBoxFlat.new()
+
+# Cached text layout (computed once in setup() instead of every _draw())
+var _cached_label: String = ""
+var _cached_fsize: int = 46
+var _cached_text_pos: Vector2 = Vector2.ZERO
 
 const PALETTE := {
 	2:    {"bg": Color(0.14, 0.24, 0.44), "border": Color(0.32, 0.68, 1.00), "text": Color(0.95, 0.98, 1.00)},
@@ -40,6 +46,38 @@ func setup(p_id: int, p_value: int, tile_size: float) -> void:
 	pivot_offset = Vector2(tile_size * 0.5, tile_size * 0.5)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
+
+	# Pre-configure StyleBox geometry once (lower corner_detail = half triangles, same crisp look)
+	_glow_sb.corner_detail = 4
+	_glow_sb.set_corner_radius_all(18)
+
+	_card_sb.corner_detail = 4
+	_card_sb.set_border_width_all(3 if value < 128 else 4)
+	_card_sb.set_corner_radius_all(14)
+
+	_gloss_sb.corner_detail = 4
+	_gloss_sb.bg_color = Color(1.0, 1.0, 1.0, 0.14)
+	_gloss_sb.set_corner_radius_all(10)
+
+	# Cache text metrics once
+	_cached_label = str(value)
+	_cached_fsize = 46
+	if _cached_label.length() == 3:
+		_cached_fsize = 38
+	elif _cached_label.length() == 4:
+		_cached_fsize = 31
+	elif _cached_label.length() >= 5:
+		_cached_fsize = 25
+
+	if _font != null:
+		var text_sz := _font.get_string_size(_cached_label, HORIZONTAL_ALIGNMENT_LEFT, -1, _cached_fsize)
+		var ascent := _font.get_ascent(_cached_fsize)
+		var descent := _font.get_descent(_cached_fsize)
+		_cached_text_pos = Vector2(
+			(tile_size - text_sz.x) * 0.5,
+			(tile_size + ascent - descent) * 0.5
+		)
+
 	queue_redraw()
 
 
@@ -70,9 +108,13 @@ func _process(delta: float) -> void:
 	if _flash > 0.0:
 		_flash = maxf(0.0, _flash - delta * 5.2)
 		dirty = true
-	if value >= 128 or fever_level >= 4:
+	# Only shimmer when holographic border is actually visible, throttled to ~20 Hz
+	if value >= 2048 or fever_level >= 5:
 		_shimmer_time += delta * (2.5 + float(fever_level) * 0.6)
-		dirty = true
+		_shimmer_accum += delta
+		if _shimmer_accum >= 0.05:
+			_shimmer_accum = 0.0
+			dirty = true
 	if dirty:
 		queue_redraw()
 
@@ -84,45 +126,25 @@ func _draw() -> void:
 	var border: Color = entry["border"]
 	var text_col: Color = entry["text"]
 
-	# Holographic rainbow border for 2048+ or MAX OVERDRIVE!
+	# Holographic rainbow border for 2048+ or OVERDRIVE!
 	if value >= 2048 or fever_level >= 5:
 		var hue := fmod(_shimmer_time * 0.25 + float(tile_id) * 0.07, 1.0)
 		border = Color.from_hsv(hue, 0.82, 1.0)
 
 	# Soft outer neon glow for >= 16 or Fever >= 2
 	if value >= 16 or fever_level >= 2:
-		_glow_sb.bg_color = Color(border.r, border.g, border.b, 0.18 + float(fever_level) * 0.025)
-		_glow_sb.set_corner_radius_all(18)
+		_glow_sb.bg_color = Color(border.r, border.g, border.b, 0.18 + float(fever_level) * 0.022)
 		draw_style_box(_glow_sb, rect.grow(4.0))
 
 	# Main tile card
 	_card_sb.bg_color = bg.lerp(Color(1, 1, 1, 1), _flash * 0.55)
 	_card_sb.border_color = border.lerp(Color(1, 1, 1, 1), _flash * 0.7)
-	_card_sb.set_border_width_all(3 if value < 128 else 4)
-	_card_sb.set_corner_radius_all(14)
 	draw_style_box(_card_sb, rect)
 
 	# Sleek top glossy highlight strip
-	_gloss_sb.bg_color = Color(1.0, 1.0, 1.0, 0.14)
-	_gloss_sb.set_corner_radius_all(10)
 	draw_style_box(_gloss_sb, Rect2(8.0, 6.0, size.x - 16.0, size.y * 0.28))
 
-	# Crisp centered value text with shadow
+	# Crisp centered value text with fast drop shadow (no expensive FreeType outline rasterization)
 	if _font != null:
-		var label := str(value)
-		var fsize := 46
-		if label.length() == 3:
-			fsize = 38
-		elif label.length() == 4:
-			fsize = 31
-		elif label.length() >= 5:
-			fsize = 25
-		var text_sz := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
-		var ascent := _font.get_ascent(fsize)
-		var descent := _font.get_descent(fsize)
-		var pos := Vector2(
-			(size.x - text_sz.x) * 0.5,
-			(size.y + ascent - descent) * 0.5
-		)
-		draw_string_outline(_font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 5, Color(0.03, 0.01, 0.08, 0.85))
-		draw_string(_font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, text_col)
+		draw_string(_font, _cached_text_pos + Vector2(2.0, 2.5), _cached_label, HORIZONTAL_ALIGNMENT_LEFT, -1, _cached_fsize, Color(0.03, 0.01, 0.08, 0.85))
+		draw_string(_font, _cached_text_pos, _cached_label, HORIZONTAL_ALIGNMENT_LEFT, -1, _cached_fsize, text_col)

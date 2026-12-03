@@ -66,6 +66,12 @@ const SWIPE_THRESHOLD := 28.0
 # Pending consumed tile views to clean up
 var _consumed_views: Array[TileView] = []
 
+# Debounced IndexedDB save & HUD text caching
+var _best_score_dirty: bool = false
+var _save_cooldown: float = 0.0
+var _last_bpm_shown: int = -1
+var _last_layer_shown: int = -1
+
 
 func _ready() -> void:
 	_rng.randomize()
@@ -596,7 +602,7 @@ func _try_move(dir: Vector2i) -> void:
 		score += gained_score
 		if score > best_score:
 			best_score = score
-			_save_best_score()
+			_best_score_dirty = true
 		score_val_label.text = str(score)
 		best_val_label.text = str(best_score)
 
@@ -641,6 +647,7 @@ func _try_move(dir: Vector2i) -> void:
 	# Check 2048 Victory
 	if not won_2048 and not endless_mode and board_logic.get_max_tile() >= 2048:
 		won_2048 = true
+		_flush_best_score()
 		audio.play_win()
 		juice_fx.spawn_fever_celebration(FeverSystem.MAX_LEVEL, "2048 ACHIEVED!!", Color(1.0, 0.92, 0.25), fever.get_multiplier())
 		_show_modal(
@@ -654,6 +661,7 @@ func _try_move(dir: Vector2i) -> void:
 	if not board_logic.can_move():
 		game_over = true
 		fever.active = false
+		_flush_best_score()
 		audio.play_gameover()
 		_show_modal(
 			"GAME OVER",
@@ -765,9 +773,19 @@ func _process(delta: float) -> void:
 	bg_fx.beat_pulse = audio.beat_pulse
 	juice_fx.beat_pulse = audio.beat_pulse
 
-	# Live BPM & Layer readout
+	# Live BPM & Layer readout (only update Label when changed)
 	var bpm := int(round(audio.get_current_bpm()))
-	bpm_label.text = "%d BPM  |  LAYERS %d/%d" % [bpm, fever.level + 1, AudioManager.NUM_STEMS]
+	var layer_cnt := fever.level + 1
+	if bpm != _last_bpm_shown or layer_cnt != _last_layer_shown:
+		_last_bpm_shown = bpm
+		_last_layer_shown = layer_cnt
+		bpm_label.text = "%d BPM  |  LAYERS %d/%d" % [bpm, layer_cnt, AudioManager.NUM_STEMS]
+
+	# Debounced IndexedDB save (at most once every 4s instead of every merge)
+	if _best_score_dirty:
+		_save_cooldown -= delta
+		if _save_cooldown <= 0.0:
+			_flush_best_score()
 
 	# Beat-reactive board border glow
 	var lv_col := fever.get_level_color()
@@ -804,7 +822,16 @@ func _on_fx_mode_pressed() -> void:
 
 
 func _on_retry_pressed() -> void:
+	_flush_best_score()
 	_start_new_game()
+
+
+func _flush_best_score() -> void:
+	if not _best_score_dirty:
+		return
+	_best_score_dirty = false
+	_save_cooldown = 4.0
+	_save_best_score()
 
 
 func _load_best_score() -> void:
