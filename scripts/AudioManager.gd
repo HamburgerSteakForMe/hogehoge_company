@@ -69,8 +69,10 @@ func ensure_bgm_started() -> void:
 		return
 	bgm_started = true
 	for i in range(NUM_STEMS):
-		bgm_players[i].pitch_scale = current_pitch_scale
-		bgm_players[i].play(0.0)
+		var p := bgm_players[i]
+		p.pitch_scale = current_pitch_scale
+		p.play(0.0)
+		p.stream_paused = (i > target_fever_level)
 
 
 func set_fever_state(level: int, pitch: float) -> void:
@@ -94,32 +96,54 @@ func _process(delta: float) -> void:
 	if not bgm_started or bgm_players.is_empty():
 		return
 
-	# Smoothly accelerate/decelerate BGM tempo & pitch across all 6 stems in lockstep
-	current_pitch_scale = lerpf(current_pitch_scale, target_pitch_scale, minf(1.0, delta * 3.8))
+	# Smoothly accelerate/decelerate BGM tempo & pitch across active stems in lockstep
+	var pitch_changed := absf(current_pitch_scale - target_pitch_scale) > 0.0005
+	if pitch_changed:
+		current_pitch_scale = lerpf(current_pitch_scale, target_pitch_scale, minf(1.0, delta * 3.8))
+		if absf(current_pitch_scale - target_pitch_scale) <= 0.0005:
+			current_pitch_scale = target_pitch_scale
+
+	var ref_pos := bgm_players[0].get_playback_position()
 
 	for i in range(NUM_STEMS):
 		var p := bgm_players[i]
-		p.pitch_scale = current_pitch_scale
 		var active := (i <= target_fever_level)
-		var target_db: float = STEM_ACTIVE_DB[i] if active else STEM_SILENT_DB
-		var speed := 7.0 if active else 3.2
-		p.volume_db = lerpf(p.volume_db, target_db, minf(1.0, delta * speed))
-		stem_levels[i] = clampf((p.volume_db - STEM_SILENT_DB) / (STEM_ACTIVE_DB[i] - STEM_SILENT_DB), 0.0, 1.0)
+		if active:
+			if p.stream_paused:
+				p.stream_paused = false
+				p.pitch_scale = current_pitch_scale
+				p.seek(ref_pos)
+			elif pitch_changed:
+				p.pitch_scale = current_pitch_scale
+			var target_db: float = STEM_ACTIVE_DB[i]
+			if absf(p.volume_db - target_db) > 0.05:
+				p.volume_db = lerpf(p.volume_db, target_db, minf(1.0, delta * 7.0))
+			stem_levels[i] = clampf((p.volume_db - STEM_SILENT_DB) / (STEM_ACTIVE_DB[i] - STEM_SILENT_DB), 0.0, 1.0)
+		else:
+			if not p.stream_paused:
+				if pitch_changed:
+					p.pitch_scale = current_pitch_scale
+				p.volume_db = lerpf(p.volume_db, STEM_SILENT_DB, minf(1.0, delta * 3.5))
+				if p.volume_db <= STEM_SILENT_DB + 2.0:
+					p.volume_db = STEM_SILENT_DB
+					p.stream_paused = true
+			stem_levels[i] = clampf((p.volume_db - STEM_SILENT_DB) / (STEM_ACTIVE_DB[i] - STEM_SILENT_DB), 0.0, 1.0)
 
 	# Compute exact beat pulse from stem 0 playback position
-	var pos := bgm_players[0].get_playback_position()
-	beat_phase = fmod(pos, BEAT_SEC) / BEAT_SEC
+	beat_phase = fmod(ref_pos, BEAT_SEC) / BEAT_SEC
 	beat_pulse = pow(maxf(0.0, 1.0 - beat_phase), 3.0)
 
-	# Keep stems phase-locked (guards against any WebAudio jitter)
+	# Keep active stems phase-locked (guards against any WebAudio jitter)
 	_resync_timer += delta
 	if _resync_timer >= 2.5:
 		_resync_timer = 0.0
-		var ref_pos := bgm_players[0].get_playback_position()
 		for i in range(1, NUM_STEMS):
-			var diff := absf(bgm_players[i].get_playback_position() - ref_pos)
+			var p := bgm_players[i]
+			if p.stream_paused:
+				continue
+			var diff := absf(p.get_playback_position() - ref_pos)
 			if diff > 0.03 and diff < 7.0:
-				bgm_players[i].seek(ref_pos)
+				p.seek(ref_pos)
 
 
 func _play_sfx(sname: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
